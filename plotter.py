@@ -1,3 +1,4 @@
+import time
 import random
 import matplotlib.pyplot as plt
 from scheduler_engine import SimulatorEngine
@@ -71,4 +72,7 @@ def run_benchmark_and_plot():
 
 
 if __name__ == "__main__":
+    # Generate a unique seed using system timestamp
+    base_seed = int(time.time())
+    random.seed(base_seed)
     run_benchmark_and_plot()

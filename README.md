@@ -43,37 +43,47 @@ sjn-edf-scheduling/
 ├── scheduler_engine.py   # Discrete-event engine (Pure SJN, Pure EDF, Hybrid)
 ├── benchmark.py          # Multi-seed Monte Carlo simulation harness (100 iterations)
 ├── plotter.py            # Performance plotting script (matplotlib)
+├── benchmark_results.png # Generated DMR (%) and AWT (ms) comparison plots
+├── FINAL_REPORT.md       # Comprehensive academic & technical final report
 ├── tests/                # Unit test suite
 ├── requirements.txt      # Project dependencies
-├── README.md             # Project documentation
-└── LICENSE               # MIT License
+└── README.md             # Project documentation
 ```
 ---
 
 ## 🚀 Quick Start & Installation
 Prerequisites
-Python 3.11 or higher
-Git
+- Python 3.11 or higher
+- Git
 
 ## Installation & Execution
 Clone the repository:
 
-Bash
-git clone [https://github.com/agulerislander/sjn-edf-scheduling.git](https://github.com/agulerislander/sjn-edf-scheduling.git)
+```bash
+git clone https://github.com/agulerislander/sjn-edf-scheduling.git
 cd sjn-edf-scheduling
+```
 
 ## Install dependencies:
-Bash
+```bash
 pip install -r requirements.txt
+```
 
 Run the Monte Carlo benchmark suite:
 
-Bash
-python benchmark.py
+```bash
+python3 benchmark.py
+```
 
 ## Generate visualization charts:
-Bash
-python plotter.py
+```bash
+python3 plotter.py
+```
+
+## Run unit tests:
+```bash
+pytest tests/test_scheduler.py
+```
 
 ## 👥 Authors & Academic Attribution
 Alihan Guler – Department of Computer Science, Texas A&M University–Corpus Christi

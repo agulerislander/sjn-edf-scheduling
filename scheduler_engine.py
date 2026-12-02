@@ -1,309 +1,3 @@
-# # v1
-# import heapq
-# from typing import List, Tuple, Dict
-# from task_model import Task
-
-
-# class SimulatorEngine:
-#     def __init__(self, mode: str, avg_E: float = 10.0, avg_D: float = 40.0):
-#         """
-#         mode options:
-#         - 'PURE_EDF' : Priority based strictly on absolute deadline proximity.
-#         - 'PURE_SJN' : Priority based strictly on shortest estimated execution burst.
-#         - 'HYBRID'   : Priority based on dynamic alpha-weighted formula.
-#         """
-#         self.mode = mode
-#         self.avg_E = avg_E
-#         self.avg_D = avg_D
-#         self.ready_queue: List[Tuple[float, float, Task]] = []
-#         self.missed_deadlines = 0
-#         self.total_completed = 0
-#         self.total_waiting_time = 0.0
-
-#     def compute_priority(self, task: Task, current_time: float) -> float:
-#         laxity = max(0.001, task.absolute_deadline - current_time)
-
-#         if self.mode == "PURE_EDF":
-#             # Smaller deadline value = Higher urgency
-#             return 1.0 / laxity
-
-#         elif self.mode == "PURE_SJN":
-#             # Smaller estimated burst = Higher priority
-#             return 1.0 / max(0.001, task.estimated_burst)
-
-#         elif self.mode == "HYBRID":
-#             # Calculate core utilization U(t)
-#             u_sum = sum(
-#                 t.true_burst / max(0.001, t.absolute_deadline - current_time)
-#                 for _, _, t in self.ready_queue
-#             )
-#             u_sum = min(1.5, u_sum)
-
-#             # Determine alpha load regime
-#             if u_sum < 0.70:
-#                 alpha = 0.70
-#             elif u_sum < 0.85:
-#                 alpha = 0.50
-#             else:
-#                 alpha = 0.00
-
-#             # Absolute Safety threshold override
-#             if laxity < 2.0:
-#                 alpha = 0.0
-
-#             sjn_term = self.avg_E / max(0.001, task.estimated_burst)
-#             edf_term = self.avg_D / laxity
-#             return (alpha * sjn_term) + ((1.0 - alpha) * edf_term)
-
-#         return 0.0
-
-#     def run(self, task_list: List[Task]) -> Dict[str, float]:
-#         current_time = 0.0
-#         arrival_list = sorted(
-#             [t.copy() for t in task_list], key=lambda x: x.arrival_time
-#         )
-
-#         while arrival_list or self.ready_queue:
-#             # 1. Admit arrived tasks
-#             while arrival_list and arrival_list[0].arrival_time <= current_time:
-#                 arrived = arrival_list.pop(0)
-#                 prio = -self.compute_priority(arrived, current_time)
-#                 heapq.heappush(
-#                     self.ready_queue, (prio, arrived.arrival_time, arrived)
-#                 )
-
-#             if not self.ready_queue and arrival_list:
-#                 current_time = arrival_list[0].arrival_time
-#                 continue
-
-#             # 2. Rebalance queue at discrete event tick
-#             rebalanced = []
-#             while self.ready_queue:
-#                 _, arr, task = heapq.heappop(self.ready_queue)
-#                 prio = -self.compute_priority(task, current_time)
-#                 rebalanced.append((prio, arr, task))
-#             heapq.heapify(rebalanced)
-#             self.ready_queue = rebalanced
-
-#             # 3. Dispatch highest priority task
-#             _, arrival, current_task = heapq.heappop(self.ready_queue)
-
-#             # Record metrics
-#             waiting_time = current_time - arrival
-#             self.total_waiting_time += max(0.0, waiting_time)
-
-#             current_time += current_task.true_burst
-#             self.total_completed += 1
-
-#             if current_time > current_task.absolute_deadline:
-#                 self.missed_deadlines += 1
-
-#         dmr = (
-#             (self.missed_deadlines / self.total_completed * 100)
-#             if self.total_completed
-#             else 0.0
-#         )
-#         awt = (
-#             (self.total_waiting_time / self.total_completed)
-#             if self.total_completed
-#             else 0.0
-#         )
-
-#         return {"DMR": dmr, "AWT": awt}
-
-
-
-
-# # v2
-# import heapq
-# from typing import List, Tuple, Dict
-# from task_model import Task
-
-
-# class SimulatorEngine:
-#     EPS = 1e-9  # Floating-point tolerance for event timestamps
-
-#     def __init__(self, mode: str, avg_E: float = 10.0, avg_D: float = 40.0):
-#         """
-#         mode options:
-#         - 'PURE_EDF' : Preemptive EDF based on absolute deadline proximity.
-#         - 'PURE_SJN' : Preemptive SJN (SRTF) based on remaining estimated burst.
-#         - 'HYBRID'   : Preemptive dynamic alpha-weighted SJN-EDF formula.
-#         """
-#         self.mode = mode
-#         self.avg_E = avg_E
-#         self.avg_D = avg_D
-#         self.ready_queue: List[Tuple[float, float, int, Task]] = []
-#         self.missed_deadlines = 0
-#         self.total_completed = 0
-#         self.total_waiting_time = 0.0
-
-#     def _safety_margin(self, task: Task) -> float:
-#         # Reserve at least 2.0 ms or 25% of estimated burst to absorb estimation error
-#         return max(2.0, 0.25 * task.estimated_burst)
-
-#     def _compute_queue_alpha(self, current_time: float) -> float:
-#         if self.mode == "PURE_EDF":
-#             return 0.0
-#         if self.mode == "PURE_SJN":
-#             return 1.0
-#         if not self.ready_queue:
-#             return 0.80
-
-#         u_sum = 0.0
-#         min_excess_slack = float("inf")
-
-#         for _, _, _, t in self.ready_queue:
-#             time_left = max(0.001, t.absolute_deadline - current_time)
-#             slack = (t.absolute_deadline - current_time) - t.rem_est
-#             excess_slack = slack - self._safety_margin(t)
-
-#             u_sum += t.rem_true / time_left
-#             min_excess_slack = min(min_excess_slack, excess_slack)
-
-#         # Queue-wide safety override: if ANY task enters its danger zone,
-#         # switch the entire queue to alpha = 0.0 (exact Pure EDF ordering)
-#         if min_excess_slack <= self.EPS or u_sum >= 0.90:
-#             return 0.0
-
-#         # Smoothly blend from SJN-dominant (0.80) toward EDF (0.0) as load or slack tightens
-#         load_factor = max(0.0, 1.0 - (u_sum / 0.90))
-#         slack_factor = min(1.0, min_excess_slack / max(0.001, self.avg_E))
-#         return 0.80 * load_factor * slack_factor
-
-#     def compute_priority(
-#         self, task: Task, current_time: float, alpha: float = 0.5
-#     ) -> float:
-#         time_left = max(0.001, task.absolute_deadline - current_time)
-#         rem_est = max(0.001, getattr(task, "rem_est", task.estimated_burst))
-
-#         if self.mode == "PURE_EDF":
-#             return 1.0 / time_left
-
-#         elif self.mode == "PURE_SJN":
-#             return 1.0 / rem_est
-
-#         elif self.mode == "HYBRID":
-#             # When alpha == 0.0, this reduces to an exact scalar multiple of PURE_EDF
-#             sjn_term = self.avg_E / rem_est
-#             edf_term = self.avg_D / time_left
-#             return (alpha * sjn_term) + ((1.0 - alpha) * edf_term)
-
-#         return 0.0
-
-#     def run(self, task_list: List[Task]) -> Dict[str, float]:
-#         self.ready_queue = []
-#         self.missed_deadlines = 0
-#         self.total_completed = 0
-#         self.total_waiting_time = 0.0
-
-#         current_time = 0.0
-#         seq_counter = 0
-
-#         arrival_list: List[Task] = []
-#         for t in sorted(task_list, key=lambda x: x.arrival_time):
-#             task_copy = t.copy()
-#             task_copy.rem_true = float(task_copy.true_burst)
-#             task_copy.rem_est = float(task_copy.estimated_burst)
-#             task_copy.last_ready = float(task_copy.arrival_time)
-#             arrival_list.append(task_copy)
-
-#         while arrival_list or self.ready_queue:
-#             # 1. Admit all tasks that have arrived by current_time
-#             while (
-#                 arrival_list
-#                 and arrival_list[0].arrival_time <= current_time + self.EPS
-#             ):
-#                 arrived = arrival_list.pop(0)
-#                 heapq.heappush(
-#                     self.ready_queue,
-#                     (0.0, arrived.arrival_time, seq_counter, arrived),
-#                 )
-#                 seq_counter += 1
-
-#             if not self.ready_queue and arrival_list:
-#                 current_time = arrival_list[0].arrival_time
-#                 continue
-
-#             # 2. Rebalance queue with a single queue-wide alpha at this event tick
-#             alpha = self._compute_queue_alpha(current_time)
-#             rebalanced = []
-#             while self.ready_queue:
-#                 _, arr, seq, task = heapq.heappop(self.ready_queue)
-#                 prio = -self.compute_priority(task, current_time, alpha)
-#                 rebalanced.append((prio, arr, seq, task))
-#             heapq.heapify(rebalanced)
-#             self.ready_queue = rebalanced
-
-#             # 3. Dispatch highest priority task
-#             _, arrival, seq, current_task = heapq.heappop(self.ready_queue)
-#             self.total_waiting_time += max(
-#                 0.0, current_time - current_task.last_ready
-#             )
-
-#             # 4. Find earliest preemption point:
-#             #    (a) next task arrival, or
-#             #    (b) exact timestamp when a waiting task crosses its safety slack margin
-#             next_arrival = (
-#                 arrival_list[0].arrival_time if arrival_list else float("inf")
-#             )
-#             next_safety_time = float("inf")
-
-#             if self.mode == "HYBRID":
-#                 for _, _, _, waiting_task in self.ready_queue:
-#                     margin = self._safety_margin(waiting_task)
-#                     slack = (
-#                         waiting_task.absolute_deadline - current_time
-#                     ) - waiting_task.rem_est
-#                     if slack > margin + self.EPS:
-#                         t_crit = (
-#                             waiting_task.absolute_deadline
-#                             - waiting_task.rem_est
-#                             - margin
-#                         )
-#                         if t_crit < next_safety_time:
-#                             next_safety_time = t_crit
-
-#             next_interrupt = min(next_arrival, next_safety_time)
-#             time_to_interrupt = next_interrupt - current_time
-
-#             if current_task.rem_true > time_to_interrupt + self.EPS:
-#                 # Preempt running task and return it to the ready queue
-#                 run_duration = time_to_interrupt
-#                 current_time = next_interrupt
-#                 current_task.rem_true -= run_duration
-#                 current_task.rem_est = max(
-#                     0.001, current_task.rem_est - run_duration
-#                 )
-#                 current_task.last_ready = current_time
-
-#                 heapq.heappush(
-#                     self.ready_queue, (0.0, arrival, seq, current_task)
-#                 )
-#             else:
-#                 # Task finishes before any preemption event
-#                 current_time += current_task.rem_true
-#                 current_task.rem_true = 0.0
-#                 self.total_completed += 1
-
-#                 if current_time > current_task.absolute_deadline + self.EPS:
-#                     self.missed_deadlines += 1
-
-#         dmr = (
-#             (self.missed_deadlines / self.total_completed * 100)
-#             if self.total_completed
-#             else 0.0
-#         )
-#         awt = (
-#             (self.total_waiting_time / self.total_completed)
-#             if self.total_completed
-#             else 0.0
-#         )
-
-#         return {"DMR": dmr, "AWT": awt}
-
-
-
 # v3
 import heapq
 from typing import List, Tuple, Dict, Hashable, Optional
@@ -315,26 +9,25 @@ class SimulatorEngine:
 
     def __init__(
         self,
-        mode: str,
-        avg_E: float = 10.0,
-        avg_D: float = 40.0,
-        min_quantum: float = 0.5,
-        ewma_beta: float = 0.3,
-        enable_ewma: bool = True,
+        mode: str,                  # Stores the active scheduling policy in uppercase
+        avg_E: float = 10.0,        # The system baseline normalization factor for execution burst lengths
+        avg_D: float = 40.0,        # The system baseline normalization factor for remaining deadline laxity
+        min_quantum: float = 0.5,   # Enforces a minimum non-preemptable execution slice
+        ewma_beta: float = 0.3,     # The smoothing coefficient for the Exponential Weighted Moving Average (EWMA) burst-time predictor
+        enable_ewma: bool = True,   # A boolean flag toggling dynamic EWMA execution burst prediction on or off
     ):
         """
         mode options:
         - 'PURE_EDF' : Preemptive Earliest Deadline First.
         - 'PURE_SJN' : Preemptive Shortest Job Next (SRTF) using estimated bursts.
-        - 'PURE_RM'  : Preemptive Rate Monotonic (static priority ~ 1 / period).
         - 'HYBRID'   : Dynamic alpha-weighted SJN-EDF with EWMA & domino protection.
         """
-        self.mode = mode.upper()
-        self.avg_E = avg_E
-        self.avg_D = avg_D
-        self.min_quantum = max(0.0, min_quantum)
-        self.ewma_beta = min(0.4, max(0.2, ewma_beta))  # Bounded to [0.2, 0.4]
-        self.enable_ewma = enable_ewma
+        self.mode = mode.upper()                        
+        self.avg_E = avg_E                              
+        self.avg_D = avg_D                              
+        self.min_quantum = max(0.0, min_quantum)        
+        self.ewma_beta = min(0.4, max(0.2, ewma_beta))  
+        self.enable_ewma = enable_ewma                  
 
         self.ready_queue: List[Tuple[float, float, int, Task]] = []
         self.missed_deadlines = 0
@@ -343,6 +36,7 @@ class SimulatorEngine:
         self.total_dispatch_latency = 0.0
         self.context_switches = 0
 
+    # Generates a unique, hashable dictionary key so the simulator can recognize when multiple job instances belong to the same recurring periodic task
     def _task_stream_key(self, task: Task) -> Hashable:
         """Identify recurring task streams for EWMA burst history tracking."""
         for attr in ("task_id", "id", "pid", "name"):
@@ -352,20 +46,12 @@ class SimulatorEngine:
         period = getattr(task, "period", round(task.absolute_deadline - task.arrival_time, 6))
         return (period, round(task.estimated_burst, 6))
 
-    def _task_period(self, task: Task) -> float:
-        """Extract task period T_i for Rate Monotonic priority assignment."""
-        period = getattr(task, "period", None)
-        if period is not None and period > 0:
-            return float(period)
-        rel_deadline = getattr(task, "relative_deadline", None)
-        if rel_deadline is not None and rel_deadline > 0:
-            return float(rel_deadline)
-        return max(0.001, float(task.absolute_deadline - task.arrival_time))
-
+    # Computes the dynamic safety threshold used to trigger the Absolute Safety Override when a task's deadline approaches
     def _safety_margin(self, task: Task) -> float:
         """Safety buffer (Delta t_safety) to guard against burst underestimation."""
         return max(2.0, 0.25 * task.predicted_burst)
 
+    # Dynamically calculates the weighting factor alpha
     def _compute_queue_alpha(self, current_time: float) -> float:
         """
         Compute adaptive weight alpha(t) across the three proposal load regimes
@@ -373,7 +59,7 @@ class SimulatorEngine:
         """
         if self.mode == "PURE_EDF":
             return 0.0
-        if self.mode in ("PURE_SJN", "PURE_RM", "RM"):
+        if self.mode in ("PURE_SJN"):
             return 1.0
         if not self.ready_queue:
             return 0.70
@@ -418,6 +104,7 @@ class SimulatorEngine:
 
         return base_alpha
 
+    # Calculates the exact numerical priority score for an individual task
     def compute_priority(
         self, task: Task, current_time: float, alpha: float = 0.5
     ) -> float:
@@ -430,8 +117,8 @@ class SimulatorEngine:
         elif self.mode == "PURE_SJN":
             return 1.0 / rem_est
 
-        elif self.mode in ("PURE_RM", "RM"):
-            return 1.0 / self._task_period(task)
+        # elif self.mode in ("PURE_RM", "RM"):
+        #     return 1.0 / self._task_period(task)
 
         elif self.mode == "HYBRID":
             sjn_term = self.avg_E / rem_est
@@ -449,6 +136,7 @@ class SimulatorEngine:
         return 0.0
 
     def run(self, task_list: List[Task]) -> Dict[str, float]:
+        # Resetting all telemetry values
         self.ready_queue = []
         self.missed_deadlines = 0
         self.total_completed = 0
